@@ -28,6 +28,7 @@ use ArtisanPackUI\Rbac\Models\Permission;
 use ArtisanPackUI\Rbac\Models\Role;
 use ArtisanPackUI\Rbac\Observers\PermissionObserver;
 use ArtisanPackUI\Rbac\Observers\RoleObserver;
+use ArtisanPackUI\Rbac\Support\PermissionCache;
 use Illuminate\Cache\TaggableStore;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
@@ -58,6 +59,8 @@ class RbacServiceProvider extends ServiceProvider
         $this->app->singleton( 'rbac', function ( $app ) {
             return new Rbac;
         } );
+
+        $this->app->singleton( PermissionCache::class );
     }
 
     /**
@@ -81,7 +84,6 @@ class RbacServiceProvider extends ServiceProvider
         $this->registerCommands();
         $this->registerBladeDirectives();
         $this->registerGate();
-        $this->registerPermissionCacheInvalidators();
     }
 
     /**
@@ -195,19 +197,6 @@ class RbacServiceProvider extends ServiceProvider
     }
 
     /**
-     * Flush the permission-name cache whenever a Permission record changes
-     * so Gate checks don't operate on stale data.
-     */
-    protected function registerPermissionCacheInvalidators(): void
-    {
-        $permissionModel = config( 'artisanpack.rbac.models.permission', Permission::class );
-
-        $permissionModel::created( fn () => $this->flushPermissionNamesCache() );
-        $permissionModel::updated( fn () => $this->flushPermissionNamesCache() );
-        $permissionModel::deleted( fn () => $this->flushPermissionNamesCache() );
-    }
-
-    /**
      * Get the cached list of permission names for fast Gate checks.
      *
      * @return array<int, string>
@@ -215,37 +204,23 @@ class RbacServiceProvider extends ServiceProvider
     protected function getCachedPermissionNames(): array
     {
         $permissionModel = config( 'artisanpack.rbac.models.permission', Permission::class );
-        $cacheKey        = 'rbac_permission_names';
+        $cacheKey        = PermissionCache::NAMES_KEY;
         $ttl             = (int) config( 'artisanpack.rbac.cache.permission_names_ttl', 3600 );
+        $loader          = fn () => array_values( array_unique( array_merge(
+            $permissionModel::pluck( 'name' )->toArray(),
+            $permissionModel::pluck( 'slug' )->toArray(),
+        ) ) );
+
+        // Names from an uncommitted change must not reach the shared cache.
+        if ( $this->app->make( PermissionCache::class )->hasPendingChanges() ) {
+            return $loader();
+        }
 
         if ( Cache::getStore() instanceof TaggableStore ) {
             return Cache::tags( [config( 'artisanpack.rbac.cache.tag', 'rbac' )] )
-                ->remember( $cacheKey, $ttl, fn () => array_values( array_unique( array_merge(
-                    $permissionModel::pluck( 'name' )->toArray(),
-                    $permissionModel::pluck( 'slug' )->toArray(),
-                ) ) ) );
+                ->remember( $cacheKey, $ttl, $loader );
         }
 
-        return Cache::remember( $cacheKey, $ttl, fn () => array_values( array_unique( array_merge(
-            $permissionModel::pluck( 'name' )->toArray(),
-            $permissionModel::pluck( 'slug' )->toArray(),
-        ) ) ) );
-    }
-
-    /**
-     * Flush the cached permission names.
-     */
-    protected function flushPermissionNamesCache(): void
-    {
-        $cacheKey = 'rbac_permission_names';
-        $tag      = config( 'artisanpack.rbac.cache.tag', 'rbac' );
-
-        if ( Cache::getStore() instanceof TaggableStore ) {
-            Cache::tags( [$tag] )->forget( $cacheKey );
-
-            return;
-        }
-
-        Cache::forget( $cacheKey );
+        return Cache::remember( $cacheKey, $ttl, $loader );
     }
 }
