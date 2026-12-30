@@ -62,7 +62,7 @@ Or sync to set the exact list:
 $permission->roles()->sync($roleIds);
 ```
 
-Both go through standard Eloquent's `BelongsToMany`. Pivot `attach()` / `detach()` / `sync()` operations do **not** fire model events on the `Permission` or `Role`, so the permission-names cache and user-permissions cache are not invalidated automatically. If you mutate role-permission relationships directly via the pivot, call `$user->flushPermissionCache()` for each affected user (or rely on the per-request cache miss to pick up the new state).
+Pivot `attach()` / `detach()` / `sync()` operations do **not** fire model events on the `Permission` or `Role`, but since v1.1.1 these relationships invalidate the cached permissions themselves, so the change applies on the next check. Writing to the `permission_role` table directly (`DB::table(...)`) does not; see [Caching](advanced/caching.md).
 
 ## Where do the `rbac.*` events come from?
 

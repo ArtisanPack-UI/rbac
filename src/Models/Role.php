@@ -15,6 +15,8 @@ declare( strict_types=1 );
 
 namespace ArtisanPackUI\Rbac\Models;
 
+use ArtisanPackUI\Rbac\Relations\PermissionRoleRelation;
+use ArtisanPackUI\Rbac\Support\PermissionCache;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -125,6 +127,28 @@ class Role extends Model
         }
     }
 
+    /**
+     * Use a relationship that invalidates cached permissions when the
+     * permissions of this role change. Hooking in here rather than in permissions()
+     * also covers subclasses that redefine that relationship.
+     *
+     * {@inheritDoc}
+     */
+    protected function newBelongsToMany(
+        Builder $query,
+        Model $parent,
+        $table,
+        $foreignPivotKey,
+        $relatedPivotKey,
+        $parentKey,
+        $relatedKey,
+        $relationName = null,
+    ) {
+        $relation = $query->getModel() instanceof Permission ? PermissionRoleRelation::class : BelongsToMany::class;
+
+        return new $relation( $query, $parent, $table, $foreignPivotKey, $relatedPivotKey, $parentKey, $relatedKey, $relationName );
+    }
+
     protected static function boot(): void
     {
         parent::boot();
@@ -132,6 +156,11 @@ class Role extends Model
         static::deleting( function ( $role ): void {
             $role->permissions()->detach();
             $role->users()->detach();
-        });
+        } );
+
+        $invalidate = fn ( $role ) => app( PermissionCache::class )->invalidate( $role->getConnection() );
+
+        static::updated( $invalidate );
+        static::deleted( $invalidate );
     }
 }

@@ -74,7 +74,7 @@ $editor->permissions()->sync([$publish->id, $draft->id]);
 $editor->permissions()->detach($draftPermission);
 ```
 
-Standard Eloquent BelongsToMany — no package-specific behaviour. Sync clears the permission cache automatically via the observer (see [Caching](../advanced/caching.md)).
+An Eloquent BelongsToMany that also invalidates the cached permissions of every user, so the change applies on the next check (see [Caching](../advanced/caching.md)).
 
 ## Cascading deletes
 

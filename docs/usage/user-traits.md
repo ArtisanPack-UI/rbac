@@ -61,7 +61,7 @@ $user->flushPermissionCache();             // call after manual pivot mutations
 
 ### Resolution algorithm
 
-1. Load the user's direct roles via `HasRoles::roles()`.
+1. Load the user's direct roles from the database via `HasRoles::roles()`. A `roles` relation already loaded on the user is not used.
 2. For each role, walk up the `parent` chain collecting permissions at each level.
 3. Union the resulting permission collection and cache it under a per-user cache key for `artisanpack.rbac.cache.user_permissions_ttl` seconds (default 60).
 4. `getAbilities()` flattens the collection into a de-duplicated array of ability strings (each permission contributes both its `name` and its `slug`) and runs it through the `ap.rbac.abilitiesForUser` filter so external sources can graft additional abilities onto the user.
@@ -73,9 +73,13 @@ See [Hooks](../advanced/hooks.md) for the filter contract and grafting patterns.
 
 The cache is invalidated automatically when:
 
-- A `Role` or `Permission` row is created / updated / deleted (via observers).
+- A `Role` is updated or deleted, or a `Permission` is created, updated or deleted.
+- Permissions are attached to, detached from or synced on a role, from either side (`$role->permissions()` or `$permission->roles()`).
+- A role is assigned or removed with `assignRole()`, `removeRole()` or the Artisan commands.
 
-It is **not** invalidated when you mutate pivot tables directly (e.g. `$user->roles()->attach($roleId)` without going through `assignRole`). In those cases, call `$user->flushPermissionCache()` yourself.
+It is **not** invalidated when you change a user's roles through the relationship (e.g. `$user->roles()->attach($roleId)` without going through `assignRole`). In that case, call `$user->flushPermissionCache()` yourself.
+
+Raw writes to the role and permission tables are not noticed either, and can affect many users. `flushPermissionCache()` only clears one of them, so [invalidate both caches](../advanced/caching.md#invalidation-matrix) after such a write, once its transaction has committed.
 
 ## Combining the traits
 

@@ -69,7 +69,7 @@ If you've added `username` to `user_lookup_fields`, you can also use:
 php artisan user:assign-role jdoe editor
 ```
 
-Dispatches the `rbac.user.role_assigned` event on success.
+Dispatches the `rbac.user.role_assigned` event and the `ap.rbac.role.assigned` hook when the role is newly assigned.
 
 ## `user:revoke-role`
 
@@ -77,7 +77,7 @@ Dispatches the `rbac.user.role_assigned` event on success.
 php artisan user:revoke-role {user} {role}
 ```
 
-Same argument shape as `user:assign-role`. Idempotent — revoking a role a user doesn't hold is a no-op. Dispatches the `rbac.user.role_removed` event on success.
+Same argument shape as `user:assign-role`. Idempotent — revoking a role a user doesn't hold is a no-op. Dispatches the `rbac.user.role_removed` event and the `ap.rbac.role.revoked` hook when the role was actually removed.
 
 ```bash
 php artisan user:revoke-role user@example.com editor

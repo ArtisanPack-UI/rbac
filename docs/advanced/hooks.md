@@ -13,8 +13,8 @@ Hooks complement — they do not replace — the [Events](events.md) system. Eve
 | Hook | Type | Fired from | Payload |
 |---|---|---|---|
 | `ap.rbac.abilitiesForUser` | filter | `HasPermissions::getAbilities()` | `(array $abilities, User $user)` |
-| `ap.rbac.role.assigned` | action | `HasRoles::assignRole()` | `(User $user, Role $role)` |
-| `ap.rbac.role.revoked` | action | `HasRoles::removeRole()` | `(User $user, Role $role)` |
+| `ap.rbac.role.assigned` | action | `HasRoles::assignRole()`, `user:assign-role` | `(User $user, Role $role)` |
+| `ap.rbac.role.revoked` | action | `HasRoles::removeRole()`, `user:revoke-role` | `(User $user, Role $role)` |
 | `ap.rbac.checkingAbility` | action | `Gate::before` (registered by `RbacServiceProvider`) | `(User $user, string $ability, mixed $arguments)` |
 
 The `role.assigned` and `role.revoked` actions fire only when the pivot actually changes state — identical to their sibling `rbac.user.role_assigned` / `rbac.user.role_removed` events.

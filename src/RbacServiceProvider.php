@@ -28,11 +28,15 @@ use ArtisanPackUI\Rbac\Models\Permission;
 use ArtisanPackUI\Rbac\Models\Role;
 use ArtisanPackUI\Rbac\Observers\PermissionObserver;
 use ArtisanPackUI\Rbac\Observers\RoleObserver;
+use ArtisanPackUI\Rbac\Support\PermissionCache;
 use Illuminate\Cache\TaggableStore;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 /**
  * Service provider for the Rbac package.
@@ -57,6 +61,8 @@ class RbacServiceProvider extends ServiceProvider
         $this->app->singleton( 'rbac', function ( $app ) {
             return new Rbac;
         } );
+
+        $this->app->singleton( PermissionCache::class );
     }
 
     /**
@@ -80,7 +86,6 @@ class RbacServiceProvider extends ServiceProvider
         $this->registerCommands();
         $this->registerBladeDirectives();
         $this->registerGate();
-        $this->registerPermissionCacheInvalidators();
     }
 
     /**
@@ -93,6 +98,10 @@ class RbacServiceProvider extends ServiceProvider
 
         $roleModel::observe( RoleObserver::class );
         $permissionModel::observe( PermissionObserver::class );
+
+        Event::listen( TransactionCommitted::class, function ( TransactionCommitted $event ): void {
+            $this->app->make( PermissionCache::class )->settle( $event->connection );
+        } );
     }
 
     /**
@@ -147,7 +156,8 @@ class RbacServiceProvider extends ServiceProvider
     /**
      * Register the Gate::before integration so RBAC permissions resolve via
      * Laravel's authorization gate. Returns null for unmatched abilities so
-     * normal Gate/Policy checks continue to run.
+     * normal Gate/Policy checks continue to run, and for abilities that the
+     * policy of the given model or class decides.
      */
     protected function registerGate(): void
     {
@@ -161,6 +171,10 @@ class RbacServiceProvider extends ServiceProvider
             $permissionNames = $this->getCachedPermissionNames();
 
             if ( in_array( $ability, $permissionNames, true ) ) {
+                if ( $this->policyDecides( $ability, $arguments ) ) {
+                    return null;
+                }
+
                 return $user->hasPermissionTo( $ability );
             }
 
@@ -169,16 +183,23 @@ class RbacServiceProvider extends ServiceProvider
     }
 
     /**
-     * Flush the permission-name cache whenever a Permission record changes
-     * so Gate checks don't operate on stale data.
+     * Whether Laravel would answer this check with a policy method. Follows
+     * the rules the Gate itself uses: the first argument picks the policy, and
+     * a dashed ability maps to a camel case method. A policy without a method
+     * for the ability is not consulted, not even its `before` method.
+     *
+     * @param  array<int|string, mixed>  $arguments
      */
-    protected function registerPermissionCacheInvalidators(): void
+    protected function policyDecides( string $ability, array $arguments ): bool
     {
-        $permissionModel = config( 'artisanpack.rbac.models.permission', Permission::class );
+        if ( ! isset( $arguments[0] ) ) {
+            return false;
+        }
 
-        $permissionModel::created( fn () => $this->flushPermissionNamesCache() );
-        $permissionModel::updated( fn () => $this->flushPermissionNamesCache() );
-        $permissionModel::deleted( fn () => $this->flushPermissionNamesCache() );
+        $policy = Gate::getPolicyFor( $arguments[0] );
+        $method = str_contains( $ability, '-' ) ? Str::camel( $ability ) : $ability;
+
+        return null !== $policy && is_callable( [$policy, $method] );
     }
 
     /**
@@ -189,37 +210,23 @@ class RbacServiceProvider extends ServiceProvider
     protected function getCachedPermissionNames(): array
     {
         $permissionModel = config( 'artisanpack.rbac.models.permission', Permission::class );
-        $cacheKey        = 'rbac_permission_names';
+        $cacheKey        = PermissionCache::NAMES_KEY;
         $ttl             = (int) config( 'artisanpack.rbac.cache.permission_names_ttl', 3600 );
+        $loader          = fn () => array_values( array_unique( array_merge(
+            $permissionModel::pluck( 'name' )->toArray(),
+            $permissionModel::pluck( 'slug' )->toArray(),
+        ) ) );
+
+        // Names from an uncommitted change must not reach the shared cache.
+        if ( $this->app->make( PermissionCache::class )->hasPendingChanges() ) {
+            return $loader();
+        }
 
         if ( Cache::getStore() instanceof TaggableStore ) {
             return Cache::tags( [config( 'artisanpack.rbac.cache.tag', 'rbac' )] )
-                ->remember( $cacheKey, $ttl, fn () => array_values( array_unique( array_merge(
-                    $permissionModel::pluck( 'name' )->toArray(),
-                    $permissionModel::pluck( 'slug' )->toArray(),
-                ) ) ) );
+                ->remember( $cacheKey, $ttl, $loader );
         }
 
-        return Cache::remember( $cacheKey, $ttl, fn () => array_values( array_unique( array_merge(
-            $permissionModel::pluck( 'name' )->toArray(),
-            $permissionModel::pluck( 'slug' )->toArray(),
-        ) ) ) );
-    }
-
-    /**
-     * Flush the cached permission names.
-     */
-    protected function flushPermissionNamesCache(): void
-    {
-        $cacheKey = 'rbac_permission_names';
-        $tag      = config( 'artisanpack.rbac.cache.tag', 'rbac' );
-
-        if ( Cache::getStore() instanceof TaggableStore ) {
-            Cache::tags( [$tag] )->forget( $cacheKey );
-
-            return;
-        }
-
-        Cache::forget( $cacheKey );
+        return Cache::remember( $cacheKey, $ttl, $loader );
     }
 }

@@ -71,8 +71,12 @@ return [
     |
     | The HasPermissions trait caches a user's resolved permission list to
     | avoid repeating recursive role-hierarchy walks on every authorization
-    | check. The cache is invalidated automatically when roles, permissions,
-    | or assignments change.
+    | check. Changes made through the Role and Permission models, their
+    | `permissions()` and `roles()` relationships, `assignRole()`, and
+    | `removeRole()` apply on the next check. Direct changes to a user's
+    | `roles()` relationship do not: call `flushPermissionCache()` on the
+    | user. Raw writes to the role and permission tables reach many users:
+    | docs/advanced/caching.md shows how to invalidate both caches.
     |
     */
 
