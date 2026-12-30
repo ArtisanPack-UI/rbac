@@ -5,6 +5,9 @@ declare( strict_types=1 );
 use ArtisanPackUI\Rbac\Models\Permission;
 use ArtisanPackUI\Rbac\Models\Role;
 use ArtisanPackUI\Rbac\Support\PermissionCache;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\TaggableStore;
+use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
@@ -302,6 +305,113 @@ it( 'refreshes the permission names once a rename is committed', function ( stri
     $cache->put( 'rbac_permission_names', ['publish', 'review'], 3600 );
     DB::commit();
 
+    expect( freshCan( $this->holder, 'release' ) )->toBeTrue();
+} )->with( 'cache stores' );
+
+it( 'announces a commit while another connection has a transaction open', function ( string $store, string $end ): void {
+    useCacheStore( $store );
+    config()->set( 'database.connections.bare', ['driver' => 'sqlite', 'database' => ':memory:'] );
+    $bare  = DB::connection( 'bare' );
+    $other = new PermissionCache();
+    $other->remember( 'other', 60, fn () => collect( ['old'] ) );
+
+    DB::beginTransaction();
+    $bare->beginTransaction();
+    $this->parent->permissions()->attach( $this->publish );
+    DB::commit();
+
+    expect( $other->remember( 'other', 60, fn () => collect() ) )->toHaveCount( 0 );
+    expect( resolve( PermissionCache::class )->hasPendingChanges() )->toBeFalse();
+    $bare->{$end}();
+} )->with( 'cache stores' )->with( ['commit', 'rollBack'] );
+
+it( 'waits for its own commit when another connection commits first', function ( string $store ): void {
+    useCacheStore( $store );
+    config()->set( 'database.connections.bare', ['driver' => 'sqlite', 'database' => ':memory:'] );
+    $bare  = DB::connection( 'bare' );
+    $other = new PermissionCache();
+
+    DB::beginTransaction();
+    $bare->beginTransaction();
+    $this->parent->permissions()->attach( $this->publish );
+    $bare->commit();
+
+    // Another process caches what is still committed.
+    $other->remember( 'other', 60, fn () => collect( ['old'] ) );
+    expect( resolve( PermissionCache::class )->hasPendingChanges() )->toBeTrue();
+    DB::commit();
+
+    expect( $other->remember( 'other', 60, fn () => collect() ) )->toHaveCount( 0 );
+} )->with( 'cache stores' );
+
+it( 'settles each connection on its own outside of a test transaction', function ( string $store ): void {
+    useCacheStore( $store );
+    app()->instance( 'db.transactions', new DatabaseTransactionsManager() );
+    config()->set( 'database.connections.first', ['driver' => 'sqlite', 'database' => ':memory:'] );
+    config()->set( 'database.connections.second', ['driver' => 'sqlite', 'database' => ':memory:'] );
+    $first  = DB::connection( 'first' );
+    $second = DB::connection( 'second' );
+    $cache  = resolve( PermissionCache::class );
+    $other  = new PermissionCache();
+
+    $first->beginTransaction();
+    $first->beginTransaction();
+    $second->beginTransaction();
+    $cache->invalidate( $first );
+    $second->commit();
+    $first->commit();
+    $other->remember( 'other', 60, fn () => collect( ['old'] ) );
+    expect( $cache->hasPendingChanges() )->toBeTrue();
+
+    $second->beginTransaction();
+    $first->commit();
+    expect( $other->remember( 'other', 60, fn () => collect() ) )->toHaveCount( 0 );
+    $second->rollBack();
+} )->with( 'cache stores' );
+
+it( 'reports a cache store that refuses the invalidation', function (): void {
+    Exceptions::fake();
+    Cache::extend( 'refusing', fn () => Cache::repository( new class() extends ArrayStore {
+        public function forever( $key, $value )
+        {
+            return false;
+        }
+    } ) );
+    config()->set( 'cache.stores.refusing', ['driver' => 'refusing'] );
+    config()->set( 'cache.default', 'refusing' );
+
+    $this->publish->update( ['name' => 'release'] );
+
+    expect( $this->publish->fresh()->name )->toBe( 'release' );
+    Exceptions::assertReported( RuntimeException::class );
+} );
+
+it( 'reports nothing without a cache', function (): void {
+    Exceptions::fake();
+    config()->set( 'cache.stores.null', ['driver' => 'null'] );
+    config()->set( 'cache.default', 'null' );
+
+    $this->parent->permissions()->attach( $this->publish );
+
+    expect( freshCan( $this->holder, 'publish' ) )->toBeTrue();
+    Exceptions::assertNothingReported();
+} );
+
+it( 'applies raw writes after the documented invalidation', function ( string $store ): void {
+    useCacheStore( $store );
+    $this->parent->permissions()->attach( $this->publish );
+    expect( freshCan( $this->holder, 'publish' ) )->toBeTrue();
+
+    DB::table( 'permissions' )->where( 'id', $this->publish->id )->update( ['name' => 'release', 'slug' => 'release'] );
+
+    if ( Cache::getStore() instanceof TaggableStore ) {
+        Cache::tags( config( 'artisanpack.rbac.cache.tag' ) )->flush();
+    } else {
+        Cache::forget( 'rbac_permissions_version' );
+        Cache::forget( 'rbac_permission_names' );
+    }
+
+    expect( freshCan( $this->holder, 'publish' ) )->toBeFalse();
     expect( freshCan( $this->holder, 'release' ) )->toBeTrue();
 } )->with( 'cache stores' );
 

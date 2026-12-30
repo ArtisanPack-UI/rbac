@@ -77,7 +77,9 @@ The cache is invalidated automatically when:
 - Permissions are attached to, detached from or synced on a role, from either side (`$role->permissions()` or `$permission->roles()`).
 - A role is assigned or removed with `assignRole()`, `removeRole()` or the Artisan commands.
 
-It is **not** invalidated when you change a user's roles through the relationship (e.g. `$user->roles()->attach($roleId)` without going through `assignRole`) or write to the tables directly. In those cases, call `$user->flushPermissionCache()` yourself.
+It is **not** invalidated when you change a user's roles through the relationship (e.g. `$user->roles()->attach($roleId)` without going through `assignRole`). In that case, call `$user->flushPermissionCache()` yourself.
+
+Raw writes to the role and permission tables are not noticed either, and can affect many users. `flushPermissionCache()` only clears one of them, so [invalidate both caches](../advanced/caching.md#invalidation-matrix) after such a write, once its transaction has committed.
 
 ## Combining the traits
 

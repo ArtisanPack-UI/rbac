@@ -78,7 +78,7 @@ The defaults work well for most apps. Tune up or down based on your traffic and 
 | Model writes with events off (`saveQuietly()`, `withoutEvents()`) | not flushed | not flushed |
 | Raw `DB::table('permissions')->insert(...)` | not flushed | not flushed |
 
-When you bypass Eloquent, call invalidation yourself:
+After a direct change to one user's roles, call `$user->flushPermissionCache()`. After a raw write to the role or permission tables, invalidate both caches for everyone, once its transaction has committed:
 
 ```php
 use Illuminate\Cache\TaggableStore;
@@ -87,11 +87,10 @@ use Illuminate\Support\Facades\Cache;
 if ( Cache::getStore() instanceof TaggableStore ) {
     Cache::tags( config( 'artisanpack.rbac.cache.tag' ) )->flush();
 } else {
-    // Non-taggable store (file, database) — flush the known key directly.
+    // Non-taggable store (file, database) — without the version, every user's entry is out of date.
+    Cache::forget( 'rbac_permissions_version' );
     Cache::forget( 'rbac_permission_names' );
 }
-
-$user->flushPermissionCache();
 ```
 
 `Cache::tags(...)->flush()` throws `BadMethodCallException` on non-taggable drivers (`file`, `database`). The capability check above lets the same code path work everywhere.

@@ -16,12 +16,14 @@ declare( strict_types=1 );
 namespace ArtisanPackUI\Rbac\Support;
 
 use Closure;
+use Illuminate\Cache\NullStore;
 use Illuminate\Cache\TaggableStore;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -123,12 +125,30 @@ class PermissionCache
         $name                   = (string) $connection->getName();
         $this->pending[ $name ] = $connection;
 
-        $connection->afterCommit( function () use ( $name ): void {
-            if ( isset( $this->pending[ $name ] ) ) {
-                unset( $this->pending[ $name ] );
-                $this->expireAll();
-            }
-        } );
+        // Runs before the callbacks that are registered after it, but Laravel
+        // may attach it to a transaction on another connection. The committed
+        // event of this connection then settles the change.
+        $connection->afterCommit( fn () => $this->settle( $connection ) );
+    }
+
+    /**
+     * Expire the cache when the outermost transaction of a connection that
+     * changed roles or permissions was committed.
+     *
+     * @since 1.1.1
+     */
+    public function settle( Connection $connection ): void
+    {
+        $name = (string) $connection->getName();
+
+        // The manager knows about the transaction that wraps a test.
+        if (
+            isset( $this->pending[ $name ] )
+            && app( 'db.transactions' )->afterCommitCallbacksShouldBeExecuted( $connection->transactionLevel() )
+        ) {
+            unset( $this->pending[ $name ] );
+            $this->expireAll();
+        }
     }
 
     /**
@@ -163,7 +183,14 @@ class PermissionCache
     protected function expireAll(): void
     {
         try {
-            $this->renewVersion();
+            $renewed = $this->store()->forever( self::VERSION_KEY, Str::random( 32 ) );
+
+            // Some stores return false instead of throwing. The null store
+            // always does, and has nothing to expire.
+            if ( ! $renewed && ! Cache::getStore() instanceof NullStore ) {
+                report( new RuntimeException( 'The RBAC permission cache could not be invalidated. Cached permissions last until their TTL runs out.' ) );
+            }
+
             $this->store()->forget( self::NAMES_KEY );
         } catch ( Throwable $e ) {
             report( $e );

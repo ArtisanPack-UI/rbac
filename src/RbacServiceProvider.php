@@ -30,8 +30,10 @@ use ArtisanPackUI\Rbac\Observers\PermissionObserver;
 use ArtisanPackUI\Rbac\Observers\RoleObserver;
 use ArtisanPackUI\Rbac\Support\PermissionCache;
 use Illuminate\Cache\TaggableStore;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -96,6 +98,10 @@ class RbacServiceProvider extends ServiceProvider
 
         $roleModel::observe( RoleObserver::class );
         $permissionModel::observe( PermissionObserver::class );
+
+        Event::listen( TransactionCommitted::class, function ( TransactionCommitted $event ): void {
+            $this->app->make( PermissionCache::class )->settle( $event->connection );
+        } );
     }
 
     /**
