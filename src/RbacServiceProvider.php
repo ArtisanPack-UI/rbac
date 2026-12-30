@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 /**
  * Service provider for the Rbac package.
@@ -147,7 +148,8 @@ class RbacServiceProvider extends ServiceProvider
     /**
      * Register the Gate::before integration so RBAC permissions resolve via
      * Laravel's authorization gate. Returns null for unmatched abilities so
-     * normal Gate/Policy checks continue to run.
+     * normal Gate/Policy checks continue to run, and for abilities that the
+     * policy of the given model or class decides.
      */
     protected function registerGate(): void
     {
@@ -161,11 +163,35 @@ class RbacServiceProvider extends ServiceProvider
             $permissionNames = $this->getCachedPermissionNames();
 
             if ( in_array( $ability, $permissionNames, true ) ) {
+                if ( $this->policyDecides( $ability, $arguments ) ) {
+                    return null;
+                }
+
                 return $user->hasPermissionTo( $ability );
             }
 
             return null;
         } );
+    }
+
+    /**
+     * Whether Laravel would answer this check with a policy method. Follows
+     * the rules the Gate itself uses: the first argument picks the policy, and
+     * a dashed ability maps to a camel case method. A policy without a method
+     * for the ability is not consulted, not even its `before` method.
+     *
+     * @param  array<int|string, mixed>  $arguments
+     */
+    protected function policyDecides( string $ability, array $arguments ): bool
+    {
+        if ( ! isset( $arguments[0] ) ) {
+            return false;
+        }
+
+        $policy = Gate::getPolicyFor( $arguments[0] );
+        $method = str_contains( $ability, '-' ) ? Str::camel( $ability ) : $ability;
+
+        return null !== $policy && is_callable( [$policy, $method] );
     }
 
     /**
