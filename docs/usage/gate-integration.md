@@ -31,7 +31,7 @@ All of these route through the same `Gate::before` hook and ultimately call `Has
 ## How the hook works
 
 ```php
-Gate::before(function ($user, $ability) {
+Gate::before(function ($user, $ability, $arguments = []) {
     if (! method_exists($user, 'hasPermissionTo')) {
         return null;
     }
@@ -39,6 +39,10 @@ Gate::before(function ($user, $ability) {
     $permissionNames = $this->getCachedPermissionNames();
 
     if (in_array($ability, $permissionNames, true)) {
+        if ($this->policyDecides($ability, $arguments)) {
+            return null;
+        }
+
         return $user->hasPermissionTo($ability);
     }
 
@@ -48,7 +52,8 @@ Gate::before(function ($user, $ability) {
 
 - Returning `true` or `false` from a `Gate::before` callback short-circuits the entire authorization check.
 - Returning `null` defers to subsequent `Gate::before` callbacks and then to policies.
-- The hook only short-circuits when the ability matches a known permission slug. Abilities like `update` or `delete-post` that don't correspond to RBAC permissions fall through to your policies untouched.
+- When the check passes a model or class whose policy has a method for the ability, the hook returns `null` and the policy decides, even if a permission has the same name.
+- Otherwise, the hook only short-circuits when the ability matches a known permission slug. Abilities like `update` or `delete-post` that don't correspond to RBAC permissions fall through to your policies untouched.
 
 ## Coexistence with policies
 
@@ -64,8 +69,18 @@ public function update(User $user, Post $post): bool
 
 ```php
 $user->can('posts.publish');       // resolves through RBAC (matches a permission slug)
-$user->can('update', $post);       // resolves through PostPolicy (no matching slug)
+$user->can('update', $post);       // resolves through PostPolicy
 ```
+
+A policy method always decides checks about its own model, whether or not a permission shares its name. With a permission named `update`:
+
+```php
+$user->can('update');              // resolves through RBAC
+$user->can('update', $post);       // resolves through PostPolicy::update()
+$user->can('update', $invoice);    // resolves through RBAC if Invoice has no policy with an update() method
+```
+
+Dashed abilities map to camel case methods, as in Laravel: `force-delete` is decided by `forceDelete()`. If holding the permission should also count for a record, check it inside the policy method with `$user->hasPermissionTo('update')`.
 
 You can use RBAC for the "broad capability" question ("can this user publish posts at all?") and policies for the "specific instance" question ("can this user edit *this* post?").
 
@@ -78,7 +93,7 @@ The cache:
 - Key: `rbac_permission_names`
 - TTL: `artisanpack.rbac.cache.permission_names_ttl` (default 3600 seconds)
 - Storage: tagged cache when available (`redis` / `memcached`), plain cache otherwise
-- Invalidation: automatic on `Permission::created`, `Permission::updated`, `Permission::deleted` via `PermissionObserver`
+- Invalidation: automatic when roles, permissions, or the links between them change
 
 See [Caching](../advanced/caching.md) for tuning.
 

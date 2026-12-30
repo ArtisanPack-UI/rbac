@@ -81,4 +81,4 @@ $user->can('posts.publish');
 
 ## Cache invalidation
 
-Creating, updating, or deleting a permission flushes the `rbac_permission_names` cache via `PermissionObserver`, so the Gate `before` fast-path picks up the change on the next request. See [Caching](../advanced/caching.md) for details.
+Creating, updating, or deleting a permission flushes the `rbac_permission_names` cache and the cached permissions of every user, so the change applies on the next check. See [Caching](../advanced/caching.md) for details.

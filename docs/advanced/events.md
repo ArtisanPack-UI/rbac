@@ -23,12 +23,12 @@ Dispatched by `RoleObserver` and `PermissionObserver` (attached to the configure
 
 ## Pivot events
 
-Laravel does not fire Eloquent events on pivot operations, so these are dispatched directly from the `HasRoles` trait.
+Laravel does not fire Eloquent events on pivot operations, so these are dispatched directly from the `HasRoles` trait and the `user:assign-role` / `user:revoke-role` commands.
 
 | Event | Payload | Source |
 |---|---|---|
-| `rbac.user.role_assigned` | `Authenticatable $user`, `Role $role` | `HasRoles::assignRole` |
-| `rbac.user.role_removed` | `Authenticatable $user`, `Role $role` | `HasRoles::removeRole` |
+| `rbac.user.role_assigned` | `Authenticatable $user`, `Role $role` | `HasRoles::assignRole`, `user:assign-role` |
+| `rbac.user.role_removed` | `Authenticatable $user`, `Role $role` | `HasRoles::removeRole`, `user:revoke-role` |
 
 These fire only when the assignment / removal actually changes state (the trait is idempotent — assigning a role a user already holds is a no-op and does not fire the event).
 

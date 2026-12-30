@@ -131,10 +131,10 @@ Resolves the user's effective permission set by walking the role hierarchy. Pair
 ```php
 $user->hasPermissionTo('posts.publish');
 $user->hasPermission('posts.publish');     // alias of hasPermissionTo
-$user->flushPermissionCache();             // call after manual relationship mutations
+$user->flushPermissionCache();             // call after changing $user->roles() directly
 ```
 
-The trait caches the resolved permission collection per user. The cache TTL is configurable via `artisanpack.rbac.cache.user_permissions_ttl`.
+The trait caches the resolved permission collection per user. Changes to roles, permissions, and the links between them apply on the next check. The cache TTL is configurable via `artisanpack.rbac.cache.user_permissions_ttl`.
 
 ## Middleware
 
@@ -182,9 +182,9 @@ Gate::allows('posts.publish');         // true|false
 Gate::denies('posts.publish');         // true|false
 ```
 
-Abilities that don't correspond to an RBAC permission slug fall through to the normal Gate/Policy lookup, so policies you've defined elsewhere continue to work.
+Abilities that don't correspond to an RBAC permission slug fall through to the normal Gate/Policy lookup, so policies you've defined elsewhere continue to work. When a check passes a model or class whose policy has a method for the ability, the policy decides, even if a permission has the same name.
 
-The list of known permission slugs is cached for `artisanpack.rbac.cache.permission_names_ttl` seconds. The cache is invalidated automatically when permissions are created, updated, or deleted.
+The list of known permission slugs is cached for `artisanpack.rbac.cache.permission_names_ttl` seconds. The cache is invalidated automatically when permissions change.
 
 ## Artisan commands
 
