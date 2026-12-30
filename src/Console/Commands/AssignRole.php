@@ -18,6 +18,7 @@ namespace ArtisanPackUI\Rbac\Console\Commands;
 use ArtisanPackUI\Rbac\Models\Role;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -58,10 +59,15 @@ class AssignRole extends Command
             return self::FAILURE;
         }
 
-        $user->roles()->syncWithoutDetaching( [$role->getKey()] );
+        $changes = $user->roles()->syncWithoutDetaching( [$role->getKey()] );
 
         if ( method_exists( $user, 'flushPermissionCache' ) ) {
             $user->flushPermissionCache();
+        }
+
+        if ( [] !== $changes['attached'] ) {
+            Event::dispatch( 'rbac.user.role_assigned', [$user, $role] );
+            doAction( 'ap.rbac.role.assigned', $user, $role );
         }
 
         $this->info( "Role `{$role->name}` assigned to user `{$user->name}` successfully." );

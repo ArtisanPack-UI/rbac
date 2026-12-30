@@ -18,6 +18,7 @@ namespace ArtisanPackUI\Rbac\Console\Commands;
 use ArtisanPackUI\Rbac\Models\Role;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -58,10 +59,15 @@ class RevokeRole extends Command
             return self::FAILURE;
         }
 
-        $user->roles()->detach( $role->getKey() );
+        $detached = $user->roles()->detach( $role->getKey() );
 
         if ( method_exists( $user, 'flushPermissionCache' ) ) {
             $user->flushPermissionCache();
+        }
+
+        if ( $detached > 0 ) {
+            Event::dispatch( 'rbac.user.role_removed', [$user, $role] );
+            doAction( 'ap.rbac.role.revoked', $user, $role );
         }
 
         $this->info( "Role `{$role->name}` revoked from user `{$user->name}` successfully." );
