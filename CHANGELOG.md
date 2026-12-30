@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-30
+
+### Security
+
+- When an authorization check passes a model or class whose policy has a method for the ability, the policy now decides, even if a permission has the same name. Checks without such a policy method are answered from permissions, as before. If a permission should also count for a record, check it inside the policy method.
+- Changes to a role's permissions, a role's parent, and deleted roles, and deleted or renamed permissions, now apply on the next check instead of after `user_permissions_ttl` seconds. This covers changes made through `$role->permissions()` and `$permission->roles()`, users who inherit from the changed role, and models that extend `Role` and `Permission`. Changes made inside a database transaction apply when it commits.
+
+### Fixed
+
+- `user:assign-role` and `user:revoke-role` now dispatch the `rbac.user.role_assigned` / `rbac.user.role_removed` events and the `ap.rbac.role.assigned` / `ap.rbac.role.revoked` hooks when they change a user's roles.
+- Saving a permission no longer fails when the cache store is unavailable. The error is reported instead.
+
+### Changed
+
+- When a saved user's permissions are not cached, they are loaded from the database rather than from relations already loaded on the user.
+- The documentation and the config comments now describe which changes invalidate the permission cache.
+
 ## [1.1.0] - 2026-07-21
 
 ### Added
